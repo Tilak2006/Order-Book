@@ -1,78 +1,71 @@
 #include "../include/orderbook.hpp"
 
-std::vector<Trade> OrderBook::submit(Order order) {
-    if (order.type == OrderType::CANCEL) {
+OrderBook::OrderBook(uint32_t expected_orders)
+    : pool_(expected_orders), ids_(expected_orders) {
+    trades_.reserve(1024);
+}
+
+const std::vector<Trade>& OrderBook::submit(Order order) {
+    trades_.clear();
+
+    switch (order.type) {
+    case OrderType::CANCEL:
         cancel(order.order_id);
-        return {};
-    }
-    if (order.type == OrderType::MARKET)
-        return match_market(order);
+        break;
 
-    return match_limit(order);
+    case OrderType::MARKET:
+        // Unfilled remainder is cancelled, never rested.
+        if (order.side == Side::BUY) run_matching_loop(order, asks_);
+        else                         run_matching_loop(order, bids_);
+        break;
+
+    case OrderType::LIMIT:
+        if (order.quantity == 0) break;
+        // Reject a duplicate of a resting ID before it can trade: otherwise
+        // two live orders would share one cancel-index entry.
+        if (ids_.find(order.order_id) != kNil) break;
+        if (order.side == Side::BUY) run_matching_loop(order, asks_);
+        else                         run_matching_loop(order, bids_);
+        if (order.quantity > 0) rest(order);
+        break;
+    }
+    return trades_;
 }
 
-std::vector<Trade> OrderBook::match_limit(Order& order) {
-    std::vector<Trade> trades;
-
-    if (order.side == Side::BUY)
-        trades = run_matching_loop(order, asks_);
-    else
-        trades = run_matching_loop(order, bids_);
-
-    if (order.quantity > 0) {
-        if (order.side == Side::BUY) {
-            bids_[order.price].add_order(order);
-        } else {
-            asks_[order.price].add_order(order);
-        }
-        order_map_[order.order_id] = {order.price, order.side};
-    }
-
-    return trades;
-}
-
-std::vector<Trade> OrderBook::match_market(Order& order) {
-    if (order.side == Side::BUY)
-        return run_matching_loop(order, asks_);
-    else
-        return run_matching_loop(order, bids_);
+void OrderBook::rest(const Order& order) {
+    uint32_t idx = pool_.acquire(order);
+    ids_.insert(order.order_id, idx);
+    if (order.side == Side::BUY) bids_.get_or_insert(order.price).push_back(pool_, idx);
+    else                         asks_.get_or_insert(order.price).push_back(pool_, idx);
 }
 
 bool OrderBook::cancel(uint64_t order_id) {
-    auto loc = order_map_.find(order_id);
-    if (loc == order_map_.end()) return false;
+    uint32_t idx = ids_.find(order_id);
+    if (idx == kNil) return false;
 
-    double price = loc->second.price;
-    Side   side  = loc->second.side;
-
-    if (side == Side::BUY) {
-        auto level_it = bids_.find(price);
-        if (level_it != bids_.end()) {
-            level_it->second.cancel_order(order_id);
-            if (level_it->second.is_empty())
-                bids_.erase(level_it);
+    const Order& o = pool_[idx].order;
+    auto remove_from = [&](auto& levels) {
+        if (PriceLevel* level = levels.find(o.price)) {
+            level->unlink(pool_, idx);
+            if (level->is_empty()) levels.erase(o.price);
         }
-    } else {
-        auto level_it = asks_.find(price);
-        if (level_it != asks_.end()) {
-            level_it->second.cancel_order(order_id);
-            if (level_it->second.is_empty())
-                asks_.erase(level_it);
-        }
-    }
+    };
+    if (o.side == Side::BUY) remove_from(bids_);
+    else                     remove_from(asks_);
 
-    order_map_.erase(loc);
+    ids_.erase(order_id);
+    pool_.release(idx);
     return true;
 }
 
 std::optional<double> OrderBook::best_bid() const {
     if (bids_.empty()) return std::nullopt;
-    return bids_.begin()->first;
+    return bids_.best_price();
 }
 
 std::optional<double> OrderBook::best_ask() const {
     if (asks_.empty()) return std::nullopt;
-    return asks_.begin()->first;
+    return asks_.best_price();
 }
 
 std::optional<double> OrderBook::spread() const {
@@ -82,14 +75,12 @@ std::optional<double> OrderBook::spread() const {
     return *ask - *bid;
 }
 
-uint32_t OrderBook::bid_quantity_at(double price) const {
-    auto it = bids_.find(price);
-    if (it == bids_.end()) return 0;
-    return it->second.total_quantity();
+uint64_t OrderBook::bid_quantity_at(double price) const {
+    const PriceLevel* level = bids_.find(price);
+    return level ? level->total_quantity() : 0;
 }
 
-uint32_t OrderBook::ask_quantity_at(double price) const {
-    auto it = asks_.find(price);
-    if (it == asks_.end()) return 0;
-    return it->second.total_quantity();
+uint64_t OrderBook::ask_quantity_at(double price) const {
+    const PriceLevel* level = asks_.find(price);
+    return level ? level->total_quantity() : 0;
 }

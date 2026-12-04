@@ -12,7 +12,7 @@ const OrderBook* Engine::get_book_const(const std::string& symbol) const {
     return &it->second;
 }
 
-std::vector<Trade> Engine::submit(const std::string& symbol, Order order) {
+const std::vector<Trade>& Engine::submit(const std::string& symbol, Order order) {
     return books_[symbol].submit(order);
 }
 

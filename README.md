@@ -1,6 +1,6 @@
 # High-Performance Order Book Matching Engine
 
-A single-threaded, price-time priority matching engine in C++17. Correctness is checked by a randomized differential test against a brute-force reference book (200,000 random operations; the full suite runs 1.1M+ assertions). Resting orders live in a preallocated slab pool with intrusive FIFO lists and an open-addressing ID index, so steady-state `submit()` and `cancel()` make zero heap allocations (asserted by a test). Measured per operation over 500,000 operations per scenario: 9.65M orders/sec on a mixed workload at a p99 of 167 ns.
+A single-threaded, price-time priority matching engine in C++20. Correctness is checked by a randomized differential test against a brute-force reference book (200,000 random operations; the full suite runs 1.1M+ assertions). Resting orders live in a preallocated slab pool with intrusive FIFO lists and an open-addressing ID index, so steady-state `submit()` and `cancel()` make zero heap allocations (asserted by a test). Measured per operation over 500,000 operations per scenario: 9.65M orders/sec on a mixed workload at a p99 of 167 ns.
 
 ---
 
@@ -131,7 +131,7 @@ Measured honestly, the switch is neutral on these workloads (see Benchmark Resul
 
 ## Build & Run
 
-**Requirements:** g++ with C++17, Linux (uses `clock_gettime`)
+**Requirements:** g++ 10+ with C++20 (designated initializers), Linux (uses `clock_gettime`)
 
 ```bash
 # Clone

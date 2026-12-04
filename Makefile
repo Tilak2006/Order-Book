@@ -1,5 +1,5 @@
 CXX      = g++
-CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -I./include
+CXXFLAGS = -std=c++20 -O2 -Wall -Wextra -I./include
 
 SRCS = src/price_level.cpp src/orderbook.cpp src/engine.cpp
 OBJS = $(SRCS:.cpp=.o)
